@@ -42,14 +42,28 @@
   .result.ok { color:var(--good); }
   .result.long, .result.form { color:var(--accent); }
   .result.wrong, .result.error { color:var(--bad); }
-  #answers p { font-family:ui-monospace, Menlo, monospace; overflow-wrap:anywhere; }
+  ol.steps { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin-bottom:16px; }
+  ol.steps button { font-size:14px; padding:6px 12px; }
+  ol.steps button[aria-current] { border-color:var(--accent); color:var(--accent); font-weight:700; }
+  ol.steps button.done::after { content:" ✓"; color:var(--good); }
+  ol.steps button:disabled { opacity:.4; cursor:default; border-color:var(--line); }
+  .cell { position:relative; }
+  .cell.picked { background:var(--accent); color:#1b1204; border-color:var(--accent); }
+  .cell.lit { outline:3px solid var(--text); }
+  .badges { position:absolute; left:2px; right:2px; bottom:2px; display:flex; justify-content:center; gap:2px; }
+  .badges i { font:700 10px/13px system-ui; font-style:normal; min-width:11px; border-radius:3px; color:#0b1020; }
+  #kmap .cell { width:62px; height:56px; padding-bottom:8px; }
+  #groupList { list-style:none; display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+  #groupList li { display:flex; align-items:center; gap:8px; border:2px solid; border-radius:10px; padding:2px 4px 2px 10px; font-size:14px; }
+  #groupList button { border:0; background:none; padding:2px 8px; }
+  #instruction { margin-bottom:10px; }
   [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <main>
   <h1>K-Map Practice</h1>
-  <p class="sub">Read the truth table, fill in the Karnaugh map, then write the minimum SOP and POS expressions.</p>
+  <p class="sub">Fill in the Karnaugh map, group the 1s and 0s, and write the minimum SOP and POS. Each step is checked.</p>
 
   <div class="bar">
     <label>Variables <select id="vars"><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option></select></label>
@@ -65,40 +79,36 @@
       <p class="note" id="ownNote" hidden>Click the F values to change them: 0, 1, X.</p>
     </section>
 
-    <div>
-      <section>
-        <h2>Karnaugh map</h2>
-        <div class="scroll"><table id="kmap"></table></div>
-        <p class="note">Click a square to cycle through 0, 1 and X, or type the value.</p>
-        <div class="bar">
-          <button type="button" id="zeroBtn">Fill blanks with 0</button>
-          <button type="button" id="clearBtn">Clear map</button>
-        </div>
-        <p class="result" id="mapResult" role="status"></p>
-      </section>
+    <section>
+      <ol class="steps" id="steps"></ol>
+      <h2 id="stepTitle"></h2>
+      <p id="instruction"></p>
+      <div class="scroll"><table id="kmap"></table></div>
+      <ul id="groupList"></ul>
 
-      <section>
-        <h2>Expressions</h2>
-        <form id="form" autocomplete="off">
-          <label class="expr" for="sop">Minimum sum of products (SOP)</label>
-          <input type="text" id="sop" placeholder="A'B + CD'" autocapitalize="off" autocorrect="off" spellcheck="false">
-          <p class="result" id="sopResult" role="status"></p>
-          <label class="expr" for="pos">Minimum product of sums (POS)</label>
-          <input type="text" id="pos" placeholder="(A + B)(C' + D)" autocapitalize="off" autocorrect="off" spellcheck="false">
-          <p class="result" id="posResult" role="status"></p>
-          <p class="note">Write NOT as an apostrophe (A'), OR as +, and AND by writing letters together.</p>
-          <div class="bar">
-            <button type="submit" class="primary">Check my work</button>
-            <button type="button" id="answerBtn">Show answers</button>
-          </div>
-        </form>
-        <div id="answers" hidden>
-          <p id="ansSop"></p>
-          <p id="ansPos"></p>
-          <p class="note">Other expressions of the same size can also be correct.</p>
-        </div>
-      </section>
-    </div>
+      <div id="mapTools" class="bar">
+        <button type="button" id="zeroBtn">Fill blanks with 0</button>
+        <button type="button" id="clearBtn">Clear map</button>
+      </div>
+      <div id="groupTools" class="bar">
+        <button type="button" id="addBtn">Add group</button>
+        <button type="button" id="deselectBtn">Deselect</button>
+      </div>
+      <form id="exprForm" autocomplete="off">
+        <label class="expr" for="sop" id="sopLabel">Minimum sum of products (SOP)</label>
+        <input type="text" id="sop" placeholder="A'B + CD'" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <label class="expr" for="pos" id="posLabel">Minimum product of sums (POS)</label>
+        <input type="text" id="pos" placeholder="(A + B)(C' + D)" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <p class="note">Write NOT as an apostrophe (A'), OR as +, and AND by writing letters together.</p>
+      </form>
+
+      <div class="bar">
+        <button type="button" class="primary" id="checkBtn">Check this step</button>
+        <button type="button" id="showBtn">Show me</button>
+        <button type="button" id="nextBtn" hidden>Next step →</button>
+      </div>
+      <p class="result" id="result" role="status"></p>
+    </section>
   </div>
 </main>
 
@@ -127,14 +137,21 @@ function randomTable() {
   } while (!out.includes("0") || !out.includes("1") || (dc && !out.includes("X"))); // no constant functions
 }
 
-// Forget results when the table or an answer changes.
-function clearResults() {
-  for (const id of ["mapResult", "sopResult", "posResult"]) { $(id).textContent = ""; $(id).className = "result"; }
-  document.querySelectorAll(".cell").forEach(c => c.classList.remove("right", "wrong"));
-  document.querySelectorAll("#truth tr").forEach(r => r.classList.remove("flag"));
-  $("answers").hidden = true;
-  $("answerBtn").textContent = "Show answers";
+const COLORS = ["#5ee6a8", "#6cc7ff", "#ff8fd0", "#ffe066", "#b69bff", "#ff9b6a", "#7ff0ea", "#c6f06a"];
+const STEPS = [
+  { tab: "1 · Map", title: "Fill in the Karnaugh map", text: "Click a square to cycle through 0, 1 and X, or type the value." },
+  { tab: "2 · Group 1s", title: "Group the 1s", want: "1", text: "Click the squares of one group, then Add group. Use the largest groups and as few as possible. X's may be included." },
+  { tab: "3 · SOP", title: "Write the sum of products", expr: "sop", groups: 1, text: "Write one product term for each of your groups of 1s." },
+  { tab: "4 · Group 0s", title: "Group the 0s", want: "0", text: "Click the squares of one group, then Add group. Use the largest groups and as few as possible. X's may be included." },
+  { tab: "5 · POS", title: "Write the product of sums", expr: "pos", groups: 3, text: "Write one sum term for each of your groups of 0s. A variable that is 1 in the group is written with NOT." }
+];
+let step = 0, done = [], groups = {}, picked = new Set();
+
+function say(message, kind) {
+  $("result").textContent = message;
+  $("result").className = "result " + (kind || "");
 }
+function unflag() { document.querySelectorAll("#truth tr").forEach(r => r.classList.remove("flag")); }
 
 function renderTruth() {
   const head = row([...NAMES.slice(0, n), "F"].map(t => el("th", t)));
@@ -145,7 +162,8 @@ function renderTruth() {
       const b = el("button", v);
       b.type = "button";
       b.setAttribute("aria-label", `F for row ${m}`);
-      b.onclick = () => { out[m] = v = { "0": "1", "1": "X", "X": "0" }[out[m]]; b.textContent = v; clearResults(); };
+      // A changed table starts the steps over.
+      b.onclick = () => { out[m] = v = { "0": "1", "1": "X", "X": "0" }[out[m]]; b.textContent = v; restart(); };
       f.append(b);
     }
     return row([...cells, f]);
@@ -154,26 +172,36 @@ function renderTruth() {
   $("ownNote").hidden = !own;
 }
 
-function setCell(button, m, value) {
-  map[m] = value;
-  button.textContent = value;
-  clearResults();
-}
+// The groups drawn on the map at this step.
+const shownGroups = () => STEPS[step].want ? groups[step] : STEPS[step].groups !== undefined ? groups[STEPS[step].groups] : [];
 
 function renderMap() {
-  const L = layout(n);
+  const L = layout(n), s = STEPS[step], list = shownGroups();
   const code = (value, bits) => value.toString(2).padStart(bits, "0");
   const head = row([el("th", `${L.rowVars.join("")} \\ ${L.colVars.join("")}`), ...L.cols.map(c => el("th", code(c, L.colBits)))]);
   const body = L.rows.map((r, ri) => row([el("th", code(r, L.rowBits)), ...L.cols.map((_, ci) => {
     const m = L.minterm(ri, ci), td = el("td"), b = el("button", map[m], "cell");
     b.type = "button";
     b.dataset.m = m;
-    b.setAttribute("aria-label", `Square ${L.rowVars.join("")}=${code(r, L.rowBits)}, ${L.colVars.join("")}=${code(L.cols[ci], L.colBits)}`);
-    b.onclick = () => setCell(b, m, NEXT[map[m]]);
+    b.setAttribute("aria-label", `Square ${L.rowVars.join("")}=${code(r, L.rowBits)}, ${L.colVars.join("")}=${code(L.cols[ci], L.colBits)}, ${map[m] || "blank"}`);
+    if (picked.has(m)) { b.classList.add("picked"); b.setAttribute("aria-pressed", "true"); }
+    const badges = el("span", undefined, "badges");
+    list.forEach((g, i) => {
+      if (!g.includes(m)) return;
+      const tag = el("i", i + 1);
+      tag.style.background = COLORS[i % COLORS.length];
+      badges.append(tag);
+    });
+    b.append(badges);
+    b.onclick = () => {
+      if (s.want) { picked.has(m) ? picked.delete(m) : picked.add(m); say(""); renderMap(); focusCell(m); }
+      else if (step === 0 && !done[0]) setCell(m, NEXT[map[m]]);
+    };
     b.onkeydown = e => {
+      if (step !== 0 || done[0]) return;
       const k = e.key.toUpperCase();
-      if (["0", "1", "X"].includes(k)) setCell(b, m, k);
-      else if (k === "BACKSPACE" || k === "DELETE") setCell(b, m, "");
+      if (["0", "1", "X"].includes(k)) setCell(m, k);
+      else if (k === "BACKSPACE" || k === "DELETE") setCell(m, "");
     };
     td.append(b);
     return td;
@@ -181,53 +209,151 @@ function renderMap() {
   $("kmap").replaceChildren(head, ...body);
 }
 
-function fresh() {
-  map = Array(1 << n).fill("");
-  $("sop").value = ""; $("pos").value = "";
-  renderTruth(); renderMap(); clearResults();
+const focusCell = m => document.querySelector(`.cell[data-m="${m}"]`).focus();
+function setCell(m, value) { map[m] = value; say(""); renderMap(); focusCell(m); }
+
+function light(cells) {
+  document.querySelectorAll(".cell").forEach(b => b.classList.toggle("lit", cells.includes(+b.dataset.m)));
 }
 
-function checkMap() {
-  let wrong = 0, blank = 0;
-  document.querySelectorAll(".cell").forEach(b => {
-    const m = +b.dataset.m, ok = map[m] === out[m];
-    b.classList.toggle("right", ok);
-    b.classList.toggle("wrong", !ok && map[m] !== "");
-    if (map[m] === "") blank++; else if (!ok) wrong++;
-  });
-  const p = $("mapResult");
-  p.textContent = !wrong && !blank ? "The map is correct." : [wrong && `${wrong} square(s) wrong`, blank && `${blank} still blank`].filter(Boolean).join(", ") + ".";
-  p.className = "result " + (!wrong && !blank ? "ok" : "wrong");
+function renderGroups() {
+  const editable = Boolean(STEPS[step].want);
+  $("groupList").replaceChildren(...shownGroups().map((g, i) => {
+    const li = el("li", `Group ${i + 1} · ${g.length} square${g.length > 1 ? "s" : ""}`);
+    li.style.borderColor = COLORS[i % COLORS.length];
+    li.onmouseenter = () => light(g);
+    li.onmouseleave = () => light([]);
+    if (editable) {
+      const x = el("button", "✕");
+      x.type = "button";
+      x.setAttribute("aria-label", `Remove group ${i + 1}`);
+      x.onclick = () => { groups[step].splice(i, 1); undo(); say("Group removed."); render(); };
+      li.append(x);
+    }
+    return li;
+  }));
 }
 
-function checkExpression(id) {
-  const p = $(id + "Result");
-  if (!$(id).value.trim()) { p.textContent = "Not answered yet."; p.className = "result"; return; }
-  const r = check($(id).value, n, out, id);
-  p.textContent = r.message;
-  p.className = "result " + r.status;
-  if (r.row !== undefined) $("truth").rows[r.row + 1].classList.add("flag");
+// Changing groups or an expression means this step and the one built on it need checking again.
+function undo() {
+  done[step] = false;
+  if (STEPS[step].want) done[step + 1] = false;
 }
 
-$("form").onsubmit = e => {
-  e.preventDefault();
-  document.querySelectorAll("#truth tr").forEach(r => r.classList.remove("flag"));
-  checkMap();
-  checkExpression("sop");
-  checkExpression("pos");
-};
-$("sop").oninput = $("pos").oninput = e => { const p = $(e.target.id + "Result"); p.textContent = ""; p.className = "result"; };
-$("answerBtn").onclick = () => {
-  const open = $("answers").hidden;
-  if (open) {
-    $("ansSop").textContent = "SOP: F = " + solve(n, out, "sop").text;
-    $("ansPos").textContent = "POS: F = " + solve(n, out, "pos").text;
+const unlocked = i => i === 0 || done[i - 1];
+
+function render() {
+  const s = STEPS[step];
+  $("steps").replaceChildren(...STEPS.map((x, i) => {
+    const li = el("li"), b = el("button", x.tab, done[i] ? "done" : "");
+    b.type = "button";
+    b.disabled = !unlocked(i);
+    if (i === step) b.setAttribute("aria-current", "step");
+    b.onclick = () => go(i);
+    li.append(b);
+    return li;
+  }));
+  $("stepTitle").textContent = s.title;
+  $("instruction").textContent = s.text;
+  $("mapTools").hidden = step !== 0 || done[0];
+  $("groupTools").hidden = !s.want;
+  $("exprForm").hidden = !s.expr;
+  for (const id of ["sop", "pos"]) $(id).hidden = $(id + "Label").hidden = s.expr !== id;
+  $("nextBtn").hidden = !done[step] || step === STEPS.length - 1;
+  renderMap();
+  renderGroups();
+}
+
+function go(i) {
+  step = i;
+  picked.clear();
+  say("");
+  unflag();
+  render();
+}
+
+function pass(message) {
+  done[step] = true;
+  picked.clear();
+  render();
+  say(done.filter(Boolean).length === STEPS.length ? message + " All five steps are done!" : message, "ok");
+}
+
+function checkStep() {
+  const s = STEPS[step];
+  unflag();
+  if (step === 0) {
+    let wrong = 0, blank = 0;
+    for (let m = 0; m < out.length; m++) if (map[m] === "") blank++; else if (map[m] !== out[m]) wrong++;
+    if (!wrong && !blank) return pass("The map is correct.");
+    document.querySelectorAll(".cell").forEach(b => {
+      const m = +b.dataset.m;
+      b.classList.toggle("right", map[m] === out[m]);
+      b.classList.toggle("wrong", map[m] !== "" && map[m] !== out[m]);
+    });
+    return say([wrong && `${wrong} square(s) wrong`, blank && `${blank} still blank`].filter(Boolean).join(", ") + ".", "wrong");
   }
-  $("answers").hidden = !open;
-  $("answerBtn").textContent = open ? "Hide answers" : "Show answers";
-};
-$("zeroBtn").onclick = () => { map = map.map(v => v || "0"); renderMap(); clearResults(); };
-$("clearBtn").onclick = () => { map.fill(""); renderMap(); clearResults(); };
+  if (s.want) {
+    if (picked.size) return say("You have squares selected. Press Add group or Deselect first.", "long");
+    const r = checkGroups(groups[step], n, out, s.want);
+    return r.ok ? pass(r.message) : say(r.message, "wrong");
+  }
+  const text = $(s.expr).value;
+  if (!text.trim()) return say("Type an expression first.", "wrong");
+  const r = check(text, n, out, s.expr);
+  if (r.row !== undefined) $("truth").rows[r.row + 1].classList.add("flag");
+  if (r.status !== "ok") { done[step] = false; render(); return say(r.message, r.status); }
+  pass(matchesGroups(text, n, groups[s.groups], s.expr) ? r.message : r.message + " It is a different minimal answer from the one your groups give.");
+}
+
+function showStep() {
+  const s = STEPS[step];
+  unflag();
+  if (step === 0) map = [...out];
+  else if (s.want) groups[step] = minimize(n, out, s.want).map(g => g.cells);
+  else $(s.expr).value = solve(n, out, s.expr).text;
+  pass("Here is a correct answer for this step.");
+}
+
+function addGroup() {
+  const s = STEPS[step], cells = [...picked].sort((a, b) => a - b);
+  if (!cells.length) return say("Select some squares first.", "wrong");
+  if (groups[step].some(g => g.join() === cells.join())) return say("You already have that group.", "wrong");
+  const r = checkGroup(cells, n, out, s.want);
+  if (!r.ok) return say(r.message, "wrong");
+  groups[step].push(cells);
+  picked.clear();
+  undo();
+  render();
+  say(r.message, "ok");
+}
+
+function restart() {
+  step = 0;
+  done = Array(STEPS.length).fill(false);
+  groups = { 1: [], 3: [] };
+  map = Array(1 << n).fill("");
+  picked.clear();
+  $("sop").value = ""; $("pos").value = "";
+  unflag();
+  say("");
+  render();
+}
+function fresh() { renderTruth(); restart(); }
+
+$("checkBtn").onclick = checkStep;
+$("showBtn").onclick = showStep;
+$("nextBtn").onclick = () => go(step + 1);
+$("addBtn").onclick = addGroup;
+$("deselectBtn").onclick = () => { picked.clear(); say(""); renderMap(); };
+$("exprForm").onsubmit = e => { e.preventDefault(); checkStep(); };
+// Both boxes live in one form without a submit button, so handle Enter here.
+for (const id of ["sop", "pos"]) {
+  $(id).onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); checkStep(); } };
+  $(id).oninput = () => { if (done[step]) { done[step] = false; render(); $(id).focus(); } say(""); };
+}
+$("zeroBtn").onclick = () => { map = map.map(v => v || "0"); say(""); renderMap(); };
+$("clearBtn").onclick = () => { map.fill(""); say(""); renderMap(); };
 $("randomBtn").onclick = () => { own = false; n = +$("vars").value; randomTable(); fresh(); };
 $("ownBtn").onclick = () => { own = true; n = +$("vars").value; out = Array(1 << n).fill("0"); fresh(); };
 $("vars").onchange = () => $(own ? "ownBtn" : "randomBtn").click();

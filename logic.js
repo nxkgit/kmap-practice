@@ -196,4 +196,57 @@ function check(text, n, out, form) {
   return { status: "ok", message: `Correct and minimal ${name}.` };
 }
 
-if (typeof module !== "undefined") module.exports = { NAMES, layout, bit, parse, evaluate, terms, solve, check };
+/* ---------- checking groups on the map ---------- */
+// want = "1" (grouping ones, for SOP) or "0" (grouping zeros, for POS).
+
+// The implicant matching a set of squares, or null if they don't form a legal group.
+function implicant(cells, n) {
+  if (!cells.length) return null;
+  let mask = (1 << n) - 1;
+  for (const m of cells) mask &= ~(m ^ cells[0]);
+  // Legal when the squares are every combination of the bits that change.
+  return cells.length === 1 << (n - ones(mask)) ? { mask, value: cells[0] & mask, cells: [...cells] } : null;
+}
+
+const members = (mask, value, n) => Array.from({ length: 1 << n }, (_, m) => m).filter(m => (m & mask) === value);
+
+function checkGroup(cells, n, out, want) {
+  const no = message => ({ ok: false, message });
+  const g = implicant(cells, n);
+  if (!g) return no("That isn't a legal group. Use a rectangle of 1, 2, 4, 8 or 16 squares (edges wrap around).");
+  if (cells.some(m => out[m] !== want && out[m] !== "X")) return no(`A group of ${want}s can only hold ${want}s and X's.`);
+  if (!cells.some(m => out[m] === want)) return no(`This group has only X's. It needs at least one ${want}.`);
+  for (let b = 1; b < 1 << n; b <<= 1) {
+    if (!(g.mask & b)) continue;
+    const bigger = members(g.mask & ~b, g.value & ~b, n);
+    if (bigger.every(m => out[m] === want || out[m] === "X")) return no("That group can be made bigger. Always use the largest group possible.");
+  }
+  return { ok: true, message: "Group added." };
+}
+
+// Every group must already have passed checkGroup.
+function checkGroups(groups, n, out, want) {
+  const no = message => ({ ok: false, message });
+  const left = out.map((v, m) => m).filter(m => out[m] === want && !groups.some(g => g.includes(m)));
+  if (left.length) return no(`${left.length} of the ${want}s ${left.length === 1 ? "is" : "are"} not in a group yet.`);
+  const extra = groups.findIndex((g, i) => g.every(m => out[m] !== want || groups.some((h, j) => j !== i && h.includes(m))));
+  if (extra >= 0) return no(`Group ${extra + 1} isn't needed: its ${want}s are all in other groups.`);
+  const min = minimize(n, out, want);
+  const literals = list => list.reduce((s, g) => s + ones(g.mask), 0);
+  if (groups.length > min.length) return no(`Correct coverage, but not minimal. It can be done with ${min.length} group(s).`);
+  if (literals(groups.map(g => implicant(g, n))) > literals(min)) return no("Right number of groups, but a different choice gives bigger groups.");
+  return { ok: true, message: groups.length ? "Your groups are correct and minimal." : `There are no ${want}s to group. Correct.` };
+}
+
+// Does a typed expression use exactly the terms these groups stand for?
+function matchesGroups(text, n, groups, form) {
+  const list = terms(parse(text, n), form);
+  if (!list) return false;
+  const key = lits => [...new Set(lits)].sort().join();
+  const typed = list.map(t => key(t.map(l => `${l.i}:${form === "sop" ? 1 - l.neg : l.neg}`))).sort();
+  const drawn = groups.map(g => implicant(g, n)).filter(g => g.mask).map(g =>
+    key(NAMES.slice(0, n).map((_, i) => [i, 1 << (n - 1 - i)]).filter(([, b]) => g.mask & b).map(([i, b]) => `${i}:${g.value & b ? 1 : 0}`))).sort();
+  return typed.join("|") === drawn.join("|");
+}
+
+if (typeof module !== "undefined") module.exports = { NAMES, layout, bit, parse, evaluate, terms, solve, check, minimize, implicant, checkGroup, checkGroups, matchesGroups };

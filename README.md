@@ -1,6 +1,6 @@
 # K-Map Practice
 
-Generate a truth table (2 to 4 variables), fill in its Karnaugh map, write the minimum SOP and POS expressions, and have them checked.
+Generate a truth table (2 to 4 variables), then work through five checked steps: fill in the Karnaugh map, group the 1s, write the minimum SOP, group the 0s, and write the minimum POS.
 
 **Use it:** https://nxkgit.github.io/kmap-practice/
 
